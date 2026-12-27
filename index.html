@@ -1,0 +1,894 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- No network at all: everything the page needs is in this file. -->
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Calendario para las ardillas</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f4ef; --card: #fffdf9; --ink: #2d2620; --soft: #6d6157; --line: #ddd4c8;
+    --accent: #9a4a1c; --on-accent: #fff; --home: #e3efdc; --home-ink: #2f5523;
+    --warn: #fbead0; --warn-ink: #6b4309; --bad: #f8dcd6; --bad-ink: #7c2415;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1d1916; --card: #28231f; --ink: #f1e9e0; --soft: #b5a89b; --line: #443b33;
+      --accent: #e89a63; --on-accent: #2a1608; --home: #2f4227; --home-ink: #cfe8c2;
+      --warn: #473512; --warn-ink: #f6dcac; --bad: #4d2219; --bad-ink: #ffc9bd;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.5 system-ui, sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 1.6rem; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 1.1rem; margin: 0 0 8px; }
+  p { margin: 0 0 12px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-top: 16px; }
+  .soft { color: var(--soft); font-size: .92rem; }
+  .note { border-radius: 8px; padding: 10px 12px; margin: 12px 0; background: var(--warn); color: var(--warn-ink); }
+  .note.bad { background: var(--bad); color: var(--bad-ink); }
+  .note.good { background: var(--home); color: var(--home-ink); }
+  .note ul { margin: 4px 0 0; padding-left: 20px; }
+  [hidden] { display: none !important; }
+  fieldset { border: 0; padding: 0; margin: 0; }
+  legend { padding: 0; margin-bottom: 8px; }
+  .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .days label { position: relative; text-align: center; }
+  .days input { position: absolute; opacity: 0; inset: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+  .days span { display: block; padding: 10px 0; border: 1px solid var(--line); border-radius: 8px; }
+  .days input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .days input:focus-visible + span { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button, input, select { font: inherit; color: inherit; }
+  input[type=date], input[type=text], select { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; min-height: 44px; }
+  input[type=file] { width: 100%; }
+  button { background: none; border: 1px solid var(--line); border-radius: 8px; padding: 9px 14px; min-height: 44px; cursor: pointer; }
+  button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; width: 100%; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
+  ul.plain { list-style: none; margin: 8px 0 0; padding: 0; }
+  ul.plain > li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); }
+  #code { font-size: 1.5rem; letter-spacing: .25em; width: 9em; max-width: 100%; text-align: center; font-variant-numeric: tabular-nums; }
+  .day { border-top: 1px solid var(--line); padding: 8px 0; }
+  .day h3 { font-size: 1rem; margin: 0; display: flex; gap: 8px; align-items: center; }
+  .chip { background: var(--home); color: var(--home-ink); border-radius: 99px; padding: 1px 10px; font-size: .8rem; font-weight: 500; }
+  .day ul { margin: 4px 0 0; padding: 0; list-style: none; }
+  .day li { overflow-wrap: anywhere; }
+  .time { color: var(--soft); font-variant-numeric: tabular-nums; margin-right: 8px; }
+  progress { width: 100%; margin-top: 12px; accent-color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Calendario para las ardillas</h1>
+  <p>Elige tu calendario, marca los días que trabajas en casa y envíalo por Bluetooth. No sale nada a internet.</p>
+  <div id="support" class="note bad" hidden></div>
+
+  <section>
+    <h2>1. Tu calendario</h2>
+    <p class="soft">Un archivo <b>.ics</b> exportado de Google, Apple u Outlook. Se envían los próximos 30 días.</p>
+    <input type="file" id="file" accept=".ics,.ical,.ifb,text/calendar" aria-label="Archivo de calendario">
+    <div id="fileInfo" class="note" role="status" hidden></div>
+  </section>
+
+  <section>
+    <h2>2. Días en casa</h2>
+    <fieldset>
+      <legend class="soft">Los avisos de las 9:05, 12:15 y 15:03 solo suenan estos días.</legend>
+      <div class="days" id="days"></div>
+    </fieldset>
+    <div id="noDays" class="note">No has marcado ningún día: se quedan los que ya les hayas dicho a las ardillas.</div>
+    <div id="suggestions" hidden>
+      <p class="soft" style="margin-top:16px">En tu calendario pone que estos días estás en casa. Marca los que sean verdad:</p>
+      <ul class="plain" id="suggestionList"></ul>
+    </div>
+    <p class="soft" style="margin-top:16px">¿Alguna semana es distinta? Añade el día:</p>
+    <div class="row">
+      <input type="date" id="exDate" aria-label="Fecha">
+      <select id="exKind" aria-label="Dónde trabajas"><option value="1">En casa</option><option value="0">Fuera de casa</option></select>
+      <button type="button" id="exAdd">Añadir</button>
+    </div>
+    <ul class="plain" id="exList"></ul>
+  </section>
+
+  <section>
+    <h2>3. Así lo verán</h2>
+    <div id="coverage" class="note" hidden></div>
+    <div id="warnings" class="note" hidden></div>
+    <div id="preview"></div>
+  </section>
+
+  <section>
+    <h2>4. Enviar</h2>
+    <p class="soft">Pide a las ardillas que abran el Bluetooth. En su pantalla saldrá un código de 6 cifras.</p>
+    <label for="code">Código</label>
+    <div class="row" style="margin:4px 0 12px"><input type="text" id="code" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="000000"></div>
+    <p class="soft">Los eventos que envías sustituyen a los que tenían. Los días en casa solo cambian si marcas o añades alguno.</p>
+    <button type="button" class="main" id="send">Conectar y enviar</button>
+    <progress id="progress" max="1" value="0" hidden></progress>
+    <div id="result" class="note" role="status" hidden></div>
+  </section>
+</main>
+
+<script id="core">
+'use strict';
+// Pure logic, no DOM: the node tests load this block on its own.
+const BeaCal = (() => {
+  const TZ = 'Europe/Madrid';
+  const DAY = 86400;
+  const LIMITS = { bytes: 3072, events: 40, dates: 20, title: 48, days: 30 };
+  const WEEKDAYS = { MO: 0, TU: 1, WE: 2, TH: 3, FR: 4, SA: 5, SU: 6 };
+
+  // ---- dates. A "wall" is local time written as if it were UTC, in seconds.
+  const floorDiv = (a, b) => Math.floor(a / b);
+  const mod = (a, b) => ((a % b) + b) % b;
+  const wall = (y, m, d, h = 0, mi = 0, s = 0) => Date.UTC(y, m - 1, d, h, mi, s) / 1000;
+  const parts = w => {
+    const d = new Date(w * 1000);
+    return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() };
+  };
+  const weekday = w => mod(floorDiv(w, DAY) + 3, 7);          // 0 = Monday
+  const monthDays = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const ymd = w => { const p = parts(w); return String(p.y * 10000 + p.m * 100 + p.d); };
+  const ymdToWall = t => wall(+t.slice(0, 4), +t.slice(4, 6), +t.slice(6, 8));
+
+  const formatters = new Map();
+  const offsets = new Map();
+  // Formatting is slow and offsets only change on a quarter of an hour, so they are remembered.
+  function offset(utc, tz) {
+    const slot = floorDiv(utc, 900), key = tz + slot;
+    let v = offsets.get(key);
+    if (v === undefined) offsets.set(key, v = readOffset(slot * 900, tz));
+    return v;
+  }
+  function readOffset(utc, tz) {
+    let f = formatters.get(tz);
+    if (!f) {
+      f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: 'numeric',
+        day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+      formatters.set(tz, f);
+    }
+    const p = {};
+    for (const x of f.formatToParts(utc * 1000)) p[x.type] = +x.value;
+    return wall(p.year, p.month, p.day, p.hour, p.minute, p.second) - utc;
+  }
+  const toWall = (utc, tz = TZ) => utc + offset(utc, tz);
+  // Repeated hour: the first one. Hour that does not exist: the offset before the change (RFC 5545).
+  function toUtc(w, tz = TZ) {
+    const before = offset(w - DAY, tz), after = offset(w + DAY, tz);
+    if (offset(w - before, tz) === before) return w - before;
+    if (offset(w - after, tz) === after) return w - after;
+    return w - before;
+  }
+
+  // Names used by Outlook and Exchange (CLDR windowsZones, the ones likely to turn up here).
+  const WINDOWS_ZONES = {
+    'romance standard time': 'Europe/Paris', 'w. europe standard time': 'Europe/Berlin',
+    'central europe standard time': 'Europe/Budapest', 'central european standard time': 'Europe/Warsaw',
+    'gmt standard time': 'Europe/London', 'greenwich standard time': 'Atlantic/Reykjavik',
+    'e. europe standard time': 'Europe/Chisinau', 'fle standard time': 'Europe/Kiev',
+    'gtb standard time': 'Europe/Bucharest', 'turkey standard time': 'Europe/Istanbul',
+    'russian standard time': 'Europe/Moscow', 'morocco standard time': 'Africa/Casablanca',
+    'eastern standard time': 'America/New_York', 'central standard time': 'America/Chicago',
+    'mountain standard time': 'America/Denver', 'pacific standard time': 'America/Los_Angeles',
+    'argentina standard time': 'America/Buenos_Aires', 'e. south america standard time': 'America/Sao_Paulo',
+    'sa pacific standard time': 'America/Bogota', 'central standard time (mexico)': 'America/Mexico_City',
+    'india standard time': 'Asia/Calcutta', 'china standard time': 'Asia/Shanghai',
+    'tokyo standard time': 'Asia/Tokyo', 'singapore standard time': 'Asia/Singapore',
+    'aus eastern standard time': 'Australia/Sydney', 'arabian standard time': 'Asia/Dubai',
+    'us eastern standard time': 'America/Indianapolis', 'us mountain standard time': 'America/Phoenix',
+    'atlantic standard time': 'America/Halifax', 'newfoundland standard time': 'America/St_Johns',
+    'alaskan standard time': 'America/Anchorage', 'hawaiian standard time': 'Pacific/Honolulu',
+    'central america standard time': 'America/Guatemala', 'venezuela standard time': 'America/Caracas',
+    'pacific sa standard time': 'America/Santiago', 'montevideo standard time': 'America/Montevideo',
+    'azores standard time': 'Atlantic/Azores', 'w. central africa standard time': 'Africa/Lagos',
+    'e. africa standard time': 'Africa/Nairobi', 'south africa standard time': 'Africa/Johannesburg',
+    'egypt standard time': 'Africa/Cairo', 'israel standard time': 'Asia/Jerusalem',
+    'arab standard time': 'Asia/Riyadh', 'pakistan standard time': 'Asia/Karachi',
+    'se asia standard time': 'Asia/Bangkok', 'korea standard time': 'Asia/Seoul',
+    'taipei standard time': 'Asia/Taipei', 'w. australia standard time': 'Australia/Perth',
+    'new zealand standard time': 'Pacific/Auckland',
+    // Outlook sometimes writes the name shown in its menus instead.
+    'brussels, copenhagen, madrid, paris': 'Europe/Paris', 'bruselas, copenhague, madrid, paris': 'Europe/Paris',
+    'amsterdam, berlin, bern, rome, stockholm, vienna': 'Europe/Berlin',
+    'belgrade, bratislava, budapest, ljubljana, prague': 'Europe/Budapest',
+    'sarajevo, skopje, warsaw, zagreb': 'Europe/Warsaw', 'dublin, edinburgh, lisbon, london': 'Europe/London',
+    'utc': 'UTC', 'gmt': 'UTC', 'z': 'UTC', 'coordinated universal time': 'UTC'
+  };
+  function resolveZone(id) {
+    const name = id.trim().replace(/^tzone:\/\/microsoft\//i, '').replace(/^\((?:UTC|GMT)[^)]*\)\s*/i, '');
+    const known = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/ \d+$/, '');
+    // "/mozilla.org/20050126_1/Europe/Madrid" and similar carry the IANA name at the end.
+    const tail = name.match(/[A-Za-z_]+\/[A-Za-z_+\-0-9]+(?:\/[A-Za-z_]+)?$/);
+    for (const c of [WINDOWS_ZONES[known], name, tail && tail[0]]) {
+      if (!c) continue;
+      try { new Intl.DateTimeFormat('en-US', { timeZone: c }); return c; } catch { /* next */ }
+    }
+    return null;
+  }
+
+  // ---- text
+  const encoder = new TextEncoder();
+  const byteLength = s => encoder.encode(s).length;
+  function truncateUtf8(s, max) {
+    let out = '', size = 0;
+    for (const ch of s) {
+      size += byteLength(ch);
+      if (size > max) return out.trimEnd();
+      out += ch;
+    }
+    return out;
+  }
+  const unescapeText = s => s.replace(/\\([\\;,nN])/g, (_, c) => (c === 'n' || c === 'N' ? '\n' : c));
+  function cleanTitle(s) {
+    return unescapeText(s)
+      .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]+/g, ' ')
+      .replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '?')
+      .replace(/\s+/g, ' ').trim() || '(Sin título)';
+  }
+
+  // Unfolds on bytes: a fold may fall in the middle of a UTF-8 character.
+  function decode(input) {
+    if (typeof input === 'string') return input.replace(/\r?\n[ \t]/g, '');
+    const out = new Uint8Array(input.length);
+    let n = 0;
+    for (let i = 0; i < input.length; i++) {
+      let j = i;
+      if (input[j] === 13 && input[j + 1] === 10) j++;
+      if (input[j] === 10 && (input[j + 1] === 32 || input[j + 1] === 9)) { i = j + 1; continue; }
+      out[n++] = input[i];
+    }
+    const bytes = out.subarray(0, n);
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); }
+    catch { return new TextDecoder('windows-1252').decode(bytes); }
+  }
+
+  function parseLine(line) {
+    let quoted = false, end = -1;
+    const cuts = [];
+    // Outlook writes zone names with colons and no quotes (TZID=tzone://Microsoft/Utc:2027...).
+    // A date never has a colon, so in these lines the value starts after the last one.
+    const dated = /^(DTSTART|DTEND|EXDATE|RDATE|RECURRENCE-ID)[;:]/i.test(line);
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (c === '"') quoted = !quoted;
+      else if (!quoted && c === ';') cuts.push(i);
+      else if (!quoted && c === ':' && (!dated || !line.includes(':', i + 1))) { end = i; break; }
+    }
+    if (end < 0) return null;
+    const edges = [...cuts, end];
+    const params = {};
+    for (let i = 0; i < cuts.length; i++) {
+      const [k, ...v] = line.slice(edges[i] + 1, edges[i + 1]).split('=');
+      params[k.toUpperCase()] = v.join('=').replace(/^"|"$/g, '');
+    }
+    return { name: line.slice(0, edges[0]).toUpperCase(), params, value: line.slice(end + 1) };
+  }
+
+  // {wall, tz, allDay} or null.
+  function parseDate(value, params, onZone) {
+    const m = value.trim().match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z?))?$/);
+    if (!m) return null;
+    const [y, mo, d, h, mi, s] = [m[1], m[2], m[3], m[4] || 0, m[5] || 0, m[6] || 0].map(Number);
+    if (mo < 1 || mo > 12 || d < 1 || d > monthDays(y, mo) || h > 23 || mi > 59 || s > 60) return null;
+    const w = wall(y, mo, d, h, mi, Math.min(s, 59));
+    if (m[4] === undefined) return { wall: w, tz: TZ, allDay: true };
+    if (m[7]) return { wall: w, tz: 'UTC', allDay: false };
+    let tz = TZ;
+    if (params.TZID) {
+      tz = resolveZone(params.TZID);
+      if (!tz) { onZone(params.TZID); tz = TZ; }
+    }
+    return { wall: w, tz, allDay: false };
+  }
+  const instant = t => toUtc(t.wall, t.tz);
+
+  function parseDuration(v) {
+    const m = v.trim().match(/^\+?P(?:(\d+)W)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/);
+    if (!m) return null;
+    const [w, d, h, mi, s] = m.slice(1).map(x => +(x || 0));
+    return w * 7 * DAY + d * DAY + h * 3600 + mi * 60 + s;
+  }
+
+  // ---- recurrence. Returns {walls, until} or {error}. walls(from, to) yields the start and then
+  // the later dates, leaving out the ones clearly before `from` and stopping soon after `to`.
+  function compileRule(text, start) {
+    const r = {};
+    for (const p of text.split(';')) {
+      const [k, v] = p.split('=');
+      if (k) r[k.trim().toUpperCase()] = (v || '').trim().toUpperCase();
+    }
+    const known = ['FREQ', 'INTERVAL', 'COUNT', 'UNTIL', 'BYDAY', 'BYMONTHDAY', 'BYMONTH', 'BYSETPOS', 'WKST'];
+    const extra = Object.keys(r).filter(k => !known.includes(k));
+    if (extra.length) return { error: extra.join(', ') };
+    const freq = r.FREQ;
+    if (!['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY'].includes(freq)) return { error: 'FREQ=' + freq };
+    const interval = r.INTERVAL === undefined ? 1 : +r.INTERVAL;
+    const count = r.COUNT === undefined ? Infinity : +r.COUNT;
+    if (!Number.isInteger(interval) || interval < 1) return { error: 'INTERVAL' };
+    if (count !== Infinity && (!Number.isInteger(count) || count < 1)) return { error: 'COUNT' };
+    const numbers = (key, min, max) => {
+      if (r[key] === undefined) return null;
+      const list = r[key].split(',').map(Number);
+      return list.every(n => Number.isInteger(n) && n !== 0 && n >= min && n <= max) ? list : undefined;
+    };
+    const byMonth = numbers('BYMONTH', 1, 12), byMonthDay = numbers('BYMONTHDAY', -31, 31), bySetPos = numbers('BYSETPOS', -31, 31);
+    if (byMonth === undefined || byMonthDay === undefined || bySetPos === undefined) return { error: text };
+    let byDay = null;
+    if (r.BYDAY !== undefined) {
+      byDay = [];
+      for (const x of r.BYDAY.split(',')) {
+        const m = x.match(/^([+-]?\d{1,2})?(MO|TU|WE|TH|FR|SA|SU)$/);
+        if (!m) return { error: 'BYDAY=' + r.BYDAY };
+        byDay.push({ n: m[1] ? +m[1] : 0, wd: WEEKDAYS[m[2]] });
+      }
+      if (freq !== 'MONTHLY' && byDay.some(x => x.n)) return { error: 'BYDAY=' + r.BYDAY };
+    }
+    if (freq === 'WEEKLY' && byMonthDay) return { error: 'BYMONTHDAY' };
+    if (bySetPos && freq !== 'MONTHLY') return { error: 'BYSETPOS' };
+    const p0 = parts(start);
+    if (freq === 'YEARLY') {
+      // Birthdays and the like: same date each year.
+      if (byDay || (byMonth && (byMonth.length > 1 || byMonth[0] !== p0.m)) ||
+          (byMonthDay && (byMonthDay.length > 1 || byMonthDay[0] !== p0.d))) return { error: text };
+    }
+    const wkst = r.WKST ? WEEKDAYS[r.WKST] : 0;
+    if (wkst === undefined) return { error: 'WKST' };
+    let until = null;
+    if (r.UNTIL !== undefined) {
+      until = parseDate(r.UNTIL, {}, () => {});
+      if (!until) return { error: 'UNTIL' };
+      until.floating = !until.allDay && until.tz !== 'UTC';
+    }
+
+    const clock = mod(start, DAY), day0 = start - clock;
+    const monthOk = d => !byMonth || byMonth.includes(parts(d).m);
+    function month(i) {
+      const index = p0.y * 12 + p0.m - 1 + i * interval;
+      const y = floorDiv(index, 12), m = mod(index, 12) + 1, len = monthDays(y, m);
+      if (byMonth && !byMonth.includes(m)) return [];
+      let days = [];
+      for (let d = 1; d <= len; d++) {
+        if (byMonthDay && !byMonthDay.some(n => (n > 0 ? n : len + n + 1) === d)) continue;
+        if (byDay) {
+          const wd = weekday(wall(y, m, d));
+          const nth = Math.ceil(d / 7), last = -Math.ceil((len - d + 1) / 7);
+          if (!byDay.some(x => x.wd === wd && (!x.n || x.n === nth || x.n === last))) continue;
+        }
+        if (!byMonthDay && !byDay && d !== p0.d) continue;
+        days.push(wall(y, m, d));
+      }
+      if (bySetPos) days = days.filter((_, k) => bySetPos.includes(k + 1) || bySetPos.includes(k - days.length));
+      return days;
+    }
+    function period(i) {
+      if (freq === 'DAILY') {
+        const d = day0 + i * interval * DAY;
+        const p = parts(d), len = monthDays(p.y, p.m);
+        return monthOk(d) && (!byDay || byDay.some(x => x.wd === weekday(d))) &&
+          (!byMonthDay || byMonthDay.some(n => (n > 0 ? n : len + n + 1) === p.d)) ? [d] : [];
+      }
+      if (freq === 'WEEKLY') {
+        const week = day0 - mod(weekday(day0) - wkst, 7) * DAY + i * interval * 7 * DAY;
+        const wds = byDay ? byDay.map(x => x.wd) : [weekday(day0)];
+        return [...new Set(wds)].map(wd => week + mod(wd - wkst, 7) * DAY).sort((a, b) => a - b).filter(monthOk);
+      }
+      if (freq === 'MONTHLY') return month(i);
+      const y = p0.y + i * interval;
+      return p0.d <= monthDays(y, p0.m) ? [wall(y, p0.m, p0.d)] : [];
+    }
+    // First day of period i, roughly for months and years.
+    const months = interval * (freq === 'YEARLY' ? 12 : 1);
+    const span = interval * (freq === 'WEEKLY' ? 7 : 1) * DAY;
+    const calendarStep = freq === 'MONTHLY' || freq === 'YEARLY';
+    const periodStart = i => (calendarStep ? Date.UTC(p0.y, p0.m - 1 + i * months, 1) / 1000 : day0 + i * span);
+    const periodAt = w => {
+      if (!calendarStep) return floorDiv(w - day0, span);
+      const p = parts(w);
+      return floorDiv((p.y - p0.y) * 12 + p.m - p0.m, months);
+    };
+    function* walls(from, to) {
+      let n = 1, i = 0;
+      yield start;                                  // DTSTART always counts as the first one
+      const near = Math.max(0, periodAt(from) - 1);
+      if (count === Infinity) i = near;
+      else if (near > 1 && !calendarStep && !byMonth && !byMonthDay) {
+        // With COUNT the skipped dates still count. They repeat every `cycle` periods.
+        for (const d of period(0)) if (d + clock > start) n++;
+        const cycle = freq === 'DAILY' && byDay ? 7 : 1;
+        let each = 0;
+        for (let k = 1; k <= cycle; k++) each += period(k).length;
+        const jumps = floorDiv(near - 1, cycle);
+        n += jumps * each;
+        i = 1 + jumps * cycle;
+      }
+      for (; n < count && periodStart(i) <= to + 7 * DAY; i++) {
+        for (const d of period(i)) {
+          if (d + clock <= start) continue;
+          if (n++ >= count) return;
+          yield d + clock;
+        }
+      }
+    }
+    return { walls, until };
+  }
+
+  // ---- calendar file -> occurrences in [from, to)
+  function parseIcs(input, from, to) {
+    const warnings = [];
+    const warn = text => { if (!warnings.includes(text)) warnings.push(text); };
+    let gap = null;                                 // from here on something may be missing
+    const missing = t => { gap = Math.min(gap ?? Infinity, Math.max(from, t)); };
+    const lines = decode(input).split(/\r\n|\n|\r/);
+    const raw = [];
+    let sawCalendar = false, stack = [], current = null;
+    for (const line of lines) {
+      const p = parseLine(line);
+      if (!p) continue;
+      if (p.name === 'BEGIN') {
+        const what = p.value.trim().toUpperCase();
+        stack.push(what);
+        if (what === 'VCALENDAR') sawCalendar = true;
+        if (what === 'VEVENT') current = { props: [] };
+      } else if (p.name === 'END') {
+        const what = p.value.trim().toUpperCase();
+        if (what === 'VEVENT' && current) { raw.push(current); current = null; }
+        stack.pop();
+      } else if (current && stack[stack.length - 1] === 'VEVENT') {
+        current.props.push(p);
+      }
+    }
+    if (!sawCalendar) throw new Error('Este archivo no es un calendario .ics.');
+    if (current) warn('El archivo está cortado: el último evento no se ha podido leer.');
+    if (current) missing(from);
+
+    const events = [];
+    for (const { props } of raw) {
+      const issues = [];                            // told only if the event may fall in the window
+      const all = n => props.filter(p => p.name === n), get = n => all(n)[0];
+      const title = cleanTitle((get('SUMMARY') || { value: '' }).value);
+      const name = '«' + title + '»';
+      if (/^CANCELLED$/i.test((get('STATUS') || { value: '' }).value.trim()) && !get('RECURRENCE-ID')) continue;
+      const zone = id => issues.push(name + ': zona horaria desconocida (' + cleanTitle(id) + '). Uso la hora de Madrid.');
+      const date = p => parseDate(p.value, p.params, zone);
+      const start = get('DTSTART') && date(get('DTSTART'));
+      if (!start) { warn(name + ': no tiene una fecha válida y no se envía.'); missing(from); continue; }
+      const endProp = get('DTEND') && date(get('DTEND'));
+      if (get('DTEND') && !endProp) issues.push(name + ': la hora de fin no es válida.');
+      let length = 0;                               // seconds; whole days for all-day events
+      if (endProp && endProp.allDay === start.allDay) length = start.allDay ? endProp.wall - start.wall : instant(endProp) - instant(start);
+      else if (get('DURATION')) {
+        length = parseDuration(get('DURATION').value);
+        if (length === null) { issues.push(name + ': la duración no es válida.'); length = 0; }
+      }
+      const flag = get('X-MICROSOFT-CDO-ALLDAYEVENT');
+      if (!start.allDay && flag && /^TRUE$/i.test(flag.value.trim()) && mod(start.wall, DAY) === 0) {
+        start.allDay = true; start.tz = TZ; length = Math.round(length / DAY) * DAY;
+      }
+      if (start.allDay) length = Math.max(DAY, length - mod(length, DAY));
+      const rid = get('RECURRENCE-ID');
+      const recurrence = rid ? date(rid) : null;
+      if (rid && !recurrence) { warn(name + ': cambio de repetición con fecha no válida; no se envía.'); missing(from); continue; }
+      if (rid && /THISANDFUTURE/i.test(rid.params.RANGE || '') && instant(recurrence) < to) warn(name + ': un cambio «de aquí en adelante» solo se aplica a un día.');
+      if (rid && /THISANDFUTURE/i.test(rid.params.RANGE || '')) missing(instant(recurrence));
+      for (const p of all('RDATE')) {
+        for (const v of p.value.split(',')) {
+          const t = parseDate(v.split('/')[0], p.params, zone), at = t ? instant(t) : from;
+          if (at >= to || at + Math.max(length, 1) <= from) continue;
+          warn(name + ': tiene fechas sueltas añadidas (RDATE) que no se envían.');
+          missing(at);
+        }
+      }
+      if (all('EXRULE').length || all('RRULE').length > 1) issues.push(name + ': usa una repetición que no entiendo; revísalo en la vista previa.');
+      const excluded = [];
+      for (const p of all('EXDATE')) {
+        for (const v of p.value.split(',')) {
+          const t = parseDate(v, p.params, zone);
+          if (t) excluded.push(t); else issues.push(name + ': una fecha excluida no es válida.');
+        }
+      }
+      events.push({
+        uid: (get('UID') || { value: '' }).value, title, name, issues, rules: all('RRULE').length, start, length: Math.max(0, length), recurrence, excluded,
+        rule: get('RRULE') && get('RRULE').value, cancelled: /^CANCELLED$/i.test((get('STATUS') || { value: '' }).value.trim())
+      });
+    }
+
+    const overrides = new Map();
+    for (const e of events) {
+      if (!e.recurrence || !e.uid) continue;
+      if (!overrides.has(e.uid)) overrides.set(e.uid, []);
+      overrides.get(e.uid).push(e.recurrence);
+    }
+    const out = [];
+    const add = (e, w) => {
+      const s = toUtc(w, e.start.tz);
+      const end = e.start.allDay ? toUtc(w + e.length, TZ) : s + e.length;
+      if (s < to + DAY && end > from - DAY) e.issues.forEach(warn);
+      if (s < to && (end > from || (end === s && s >= from))) out.push({ s, e: end, a: e.start.allDay ? 1 : 0, t: e.title });
+    };
+    for (const e of events) {
+      if (e.cancelled) continue;
+      if (!e.rule || e.recurrence) { add(e, e.start.wall); continue; }
+      const rule = compileRule(e.rule, e.start.wall);
+      if (rule.error) {
+        add(e, e.start.wall);
+        const end = e.rule.match(/UNTIL=(\d{8}(?:T\d{6}Z?)?)/i);
+        const last = end && parseDate(end[1], {}, () => {});
+        const first = instant(e.start);
+        if (first < to && !(last && instant(last) + DAY + e.length <= from)) {
+          warn(e.name + ': repetición no compatible (' + cleanTitle(rule.error) + '). Solo se envía la primera fecha.');
+          e.issues.forEach(warn);
+          missing(first + 1);
+        }
+        continue;
+      }
+      const low = from - e.length - 3 * DAY, high = to + 3 * DAY;
+      const skip = [...e.excluded, ...(overrides.get(e.uid) || [])].filter(t => t.wall > low - DAY && t.wall < high);
+      const days = new Set(skip.filter(t => t.allDay || e.start.allDay).map(t => ymd(t.wall)));
+      const instants = new Set(skip.filter(t => !t.allDay && !e.start.allDay).map(instant));
+      const u = rule.until;
+      const untilUtc = u && !u.allDay && !u.floating ? instant(u) : null;
+      for (const w of rule.walls(low, high)) {
+        if (w > high) break;
+        if (w < low) continue;
+        if (u) {
+          if (u.allDay ? w - mod(w, DAY) > u.wall : u.floating ? w > u.wall :
+              e.start.allDay ? w > toWall(untilUtc) : toUtc(w, e.start.tz) > untilUtc) break;
+        }
+        if (e.rules > 1) missing(from);
+        if (days.has(ymd(w)) || instants.has(toUtc(w, e.start.tz))) continue;
+        add(e, w);
+      }
+    }
+    out.sort((a, b) => a.s - b.s || b.a - a.a || a.e - b.e);
+    return { events: out, warnings, completeUntil: Math.min(to, gap ?? to) };
+  }
+
+  // ---- home days
+  const today = now => { const w = toWall(now); return w - mod(w, DAY); };
+  function windowOf(now) {
+    const w = today(now);
+    return { from: toUtc(w), to: toUtc(w + LIMITS.days * DAY) };
+  }
+  // Whole titles only: "No teletrabajo" or "Ana teletrabaja" must not match.
+  const HOME_TITLES = new Set(['teletrabajo', 'dia de teletrabajo', 'casa', 'en casa', 'home', 'home office', 'homeoffice', 'wfh',
+    'work from home', 'working from home', 'trabajo en casa', 'trabajo desde casa', 'trabajar desde casa', 'trabajo remoto', 'remoto']);
+  const looksHome = t => HOME_TITLES.has(t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ').trim());
+  // Dates (YYYYMMDD) that look like home days. Only suggestions: Bea confirms them.
+  function suggestHome(events, now, mask) {
+    const first = today(now), found = new Set();
+    for (const e of events) {
+      if (!looksHome(e.t)) continue;
+      const a = toWall(e.s), b = Math.max(a + 1, toWall(e.e));
+      for (let d = Math.max(first, a - mod(a, DAY)); d < b && d < first + LIMITS.days * DAY; d += DAY) {
+        if (!(mask >> weekday(d) & 1)) found.add(ymd(d));
+      }
+    }
+    return [...found].sort();
+  }
+  const isHome = (date, mask, exceptions) =>
+    (date in exceptions ? !!exceptions[date] : !!(mask >> weekday(ymdToWall(date)) & 1));
+
+  // ---- payload v1
+  // completeUntil: from parseIcs. Without it (no calendar chosen) the payload makes no promise.
+  function buildPayload({ events, mask, exceptions, now, completeUntil }) {
+    const first = ymd(today(now)), notes = [], win = windowOf(now);
+    let dates = Object.keys(exceptions).filter(d => d >= first).sort();
+    // An exception that says the same as the weekly mask is noise.
+    dates = dates.filter(d => !!exceptions[d] !== !!(mask >> weekday(ymdToWall(d)) & 1));
+    if (dates.length > LIMITS.dates) {
+      notes.push('Caben ' + LIMITS.dates + ' días especiales: se quedan fuera los ' + (dates.length - LIMITS.dates) + ' más lejanos.');
+      dates = dates.slice(0, LIMITS.dates);
+    }
+    const home = {};
+    for (const d of dates) home[d] = exceptions[d] ? 1 : 0;
+    let cut = 0;
+    const list = events.map(e => {
+      const t = truncateUtf8(e.t, LIMITS.title);
+      if (t !== e.t) cut++;
+      return { s: e.s, e: e.e, a: e.a, t };
+    });
+    const kept = list.slice(0, LIMITS.events);
+    const until = () => {
+      const lost = list[kept.length];
+      return Math.max(win.from, Math.min(completeUntil, lost ? lost.s : Infinity));
+    };
+    const render = () => JSON.stringify({ v: 1, ...(completeUntil ? { u: until() } : {}), home_mask: mask, home_dates: home, events: kept });
+    let json = render();
+    while (byteLength(json) > LIMITS.bytes) { kept.pop(); json = render(); }
+    if (cut) notes.push(cut === 1 ? 'Un título es muy largo y se envía cortado.' : cut + ' títulos son muy largos y se envían cortados.');
+    const lost = list.length - kept.length;
+    if (lost) {
+      notes.unshift('No cabe todo: ' + (lost === 1 ? 'se queda fuera el último evento' : 'se quedan fuera los ' + lost + ' últimos eventos') +
+        '. Vuelve a enviarlo cuando se acerque esa fecha.');
+    }
+    const u = completeUntil ? until() : null;
+    return { json, until: u, partial: u !== null && u < win.to, coverage: coverageText(u, win), bytes: encoder.encode(json), events: kept, homeDates: home, notes };
+  }
+  function coverageText(u, win) {
+    if (u === null) return '';
+    if (u >= win.to) return 'Las ardillas sabrán tu agenda completa hasta el ' + formatDate(toWall(win.to) - DAY) + '.';
+    if (u <= win.from) return 'Las ardillas no sabrán tu agenda completa: hay cosas del calendario que no se pueden enviar.';
+    const w = toWall(u);
+    return mod(w, DAY) === 0 ? 'Las ardillas solo sabrán tu agenda completa hasta el ' + formatDate(w - DAY) + '.'
+      : 'Las ardillas solo sabrán tu agenda completa hasta el ' + formatDate(w) + ' a las ' + formatTime(u) + '.';
+  }
+  const formatDate = w => new Intl.DateTimeFormat('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(w * 1000);
+  const formatTime = utc => new Intl.DateTimeFormat('es-ES', { timeZone: TZ, hour: '2-digit', minute: '2-digit' }).format(utc * 1000);
+
+  // ---- Bluetooth protocol (same as bea_ble_session.h)
+  const BLE = {
+    service: '7b8e0001-5c3a-4d2e-9f41-b3a5c0de2027',
+    write: '7b8e0002-5c3a-4d2e-9f41-b3a5c0de2027',
+    notify: '7b8e0003-5c3a-4d2e-9f41-b3a5c0de2027',
+    chunk: 160
+  };
+  const ERRORS = {
+    1: 'Ese código no es el que sale en la pantalla.',
+    2: 'Demasiados códigos mal. Vuelve a abrir el Bluetooth de las ardillas: saldrá un código nuevo.',
+    3: 'Las ardillas no han aceptado el código. Prueba otra vez.',
+    6: 'El envío se ha desordenado. Prueba otra vez.',
+    7: 'El envío ha llegado mal. Prueba otra vez.',
+    9: 'Las ardillas aún están guardando el envío anterior. Espera un momento.',
+    13: 'Las ardillas no han podido guardarlo. Se quedan con el calendario de antes.'
+  };
+  const errorText = status => ERRORS[status] || 'Las ardillas no han aceptado el calendario (error ' + status + '). Se quedan con el de antes.';
+  function crc32(bytes) {
+    let crc = 0xffffffff;
+    for (const b of bytes) {
+      crc ^= b;
+      for (let i = 0; i < 8; i++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+  }
+  // io.write(bytes) writes one frame; io.reply(op) resolves to the next [op, status, detail].
+  // io.failed() returns an unexpected error reply seen in the meantime, if any.
+  async function transfer(io, code, bytes, onProgress = () => {}) {
+    const ask = async (op, frame) => {
+      const reply = io.reply(op);
+      reply.catch(() => {});
+      await io.write(Uint8Array.from(frame));
+      const r = await reply;
+      if (r[1] !== 0) {
+        const e = new Error(errorText(r[1]) + (r[1] === 1 ? ' Te quedan ' + r[2] + ' intentos.' : ''));
+        e.status = r[1];
+        throw e;
+      }
+    };
+    const n = bytes.length, crc = crc32(bytes);
+    await ask(1, [1, ...encoder.encode(code)]);
+    await ask(2, [2, n & 255, n >> 8, crc & 255, crc >>> 8 & 255, crc >>> 16 & 255, crc >>> 24]);
+    for (let i = 0; i < n; i += BLE.chunk) {
+      await io.write(Uint8Array.from([3, i & 255, i >> 8, ...bytes.subarray(i, i + BLE.chunk)]));
+      const bad = io.failed();
+      if (bad) throw Object.assign(new Error(errorText(bad[1])), { status: bad[1] });
+      onProgress(Math.min(1, (i + BLE.chunk) / n));
+    }
+    await ask(4, [4]);
+  }
+
+  return { LIMITS, BLE, DAY, parseIcs, buildPayload, suggestHome, isHome, windowOf, today, ymd, ymdToWall, weekday,
+    toUtc, toWall, truncateUtf8, byteLength, crc32, transfer, formatDate, formatTime };
+})();
+</script>
+
+<script>
+'use strict';
+(() => {
+  const $ = id => document.getElementById(id);
+  // Everything that reaches the page goes through textContent, never through HTML.
+  const el = (tag, text, cls) => {
+    const e = document.createElement(tag);
+    if (text !== undefined) e.textContent = text;
+    if (cls) e.className = cls;
+    return e;
+  };
+  const now = () => Math.floor(Date.now() / 1000);
+  const state = { events: [], warnings: [], completeUntil: null, fileLoaded: false, mask: 0, exceptions: {}, suggested: [], busy: false };
+
+  // Kept on this device: an upload with home days replaces all the stored ones; without any, the device keeps its own.
+  try {
+    const saved = JSON.parse(localStorage.getItem('bea-home') || '{}');
+    if (Number.isInteger(saved.mask)) state.mask = saved.mask & 127;
+    for (const [d, v] of Object.entries(saved.exceptions || {})) if (/^\d{8}$/.test(d)) state.exceptions[d] = v ? 1 : 0;
+  } catch { /* private mode or damaged data: start empty */ }
+  const save = () => {
+    try { localStorage.setItem('bea-home', JSON.stringify({ mask: state.mask, exceptions: state.exceptions })); } catch { /* not essential */ }
+  };
+
+  function show(id, content, cls = '') {
+    const box = $(id);
+    box.hidden = !content || !content.length;
+    box.className = 'note ' + cls;
+    if (Array.isArray(content) && content.length) {
+      const ul = el('ul');
+      content.forEach(t => ul.append(el('li', t)));
+      box.replaceChildren(el('span', 'Ojo con esto:'), ul);
+    } else box.replaceChildren(el('span', content || ''));
+  }
+
+  const payload = () => BeaCal.buildPayload({ events: state.events, mask: state.mask, exceptions: state.exceptions, now: now(), completeUntil: state.completeUntil });
+  const long = date => BeaCal.formatDate(BeaCal.ymdToWall(date));
+
+  function render() {
+    const first = BeaCal.ymd(BeaCal.today(now()));
+    const result = payload();
+    $('noDays').hidden = state.mask !== 0 || Object.values(result.homeDates).some(Boolean);
+    $('noDays').textContent = Object.keys(result.homeDates).length
+      ? 'Solo hay días fuera de casa: sustituirán a los que ya les hayas dicho a las ardillas y no habrá avisos.'
+      : 'No has marcado ningún día: se quedan los que ya les hayas dicho a las ardillas.';
+
+    $('exList').replaceChildren(...Object.keys(state.exceptions).filter(d => d >= first).sort().map(d => {
+      const li = el('li', long(d) + ': ' + (state.exceptions[d] ? 'en casa' : 'fuera de casa'));
+      const b = el('button', 'Quitar');
+      b.setAttribute('aria-label', 'Quitar ' + long(d));
+      b.onclick = () => { delete state.exceptions[d]; save(); render(); };
+      li.append(b);
+      return li;
+    }));
+
+    $('suggestions').hidden = state.suggested.length === 0;
+    $('suggestionList').replaceChildren(...state.suggested.map(d => {
+      const li = el('li'), label = el('label'), box = el('input');
+      box.type = 'checkbox';
+      box.checked = state.exceptions[d] === 1;
+      box.onchange = () => { if (box.checked) state.exceptions[d] = 1; else delete state.exceptions[d]; save(); render(); };
+      label.append(box, ' ' + long(d));
+      li.append(label);
+      return li;
+    }));
+
+    show('coverage', result.coverage, result.partial ? '' : 'good');
+    show('warnings', [...result.notes, ...state.warnings]);
+    const days = [];
+    for (let i = 0; i < BeaCal.LIMITS.days; i++) {
+      const w = BeaCal.today(now()) + i * BeaCal.DAY, date = BeaCal.ymd(w);
+      const from = BeaCal.toUtc(w), to = BeaCal.toUtc(w + BeaCal.DAY);
+      const list = result.events.filter(e => e.s < to && (e.e > from || e.s >= from));
+      const home = BeaCal.isHome(date, state.mask, result.homeDates);
+      if (!list.length && !home) continue;
+      const box = el('div', undefined, 'day'), h = el('h3', BeaCal.formatDate(w));
+      if (home) h.append(el('span', 'En casa', 'chip'));
+      box.append(h);
+      const ul = el('ul');
+      for (const e of list) {
+        const li = el('li');
+        const time = e.a ? 'Todo el día' : e.s < from ? 'Sigue' : BeaCal.formatTime(e.s);
+        li.append(el('span', time, 'time'), document.createTextNode(e.t));
+        ul.append(li);
+      }
+      box.append(ul);
+      days.push(box);
+    }
+    if (!days.length) days.push(el('p', 'Todavía no hay nada para los próximos 30 días.', 'soft'));
+    $('preview').replaceChildren(...days);
+  }
+
+  ['L', 'M', 'X', 'J', 'V', 'S', 'D'].forEach((letter, i) => {
+    const label = el('label'), box = el('input');
+    box.type = 'checkbox';
+    box.checked = !!(state.mask >> i & 1);
+    box.setAttribute('aria-label', ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'][i]);
+    box.onchange = () => {
+      state.mask = box.checked ? state.mask | 1 << i : state.mask & ~(1 << i);
+      state.suggested = BeaCal.suggestHome(state.events, now(), state.mask);
+      save(); render();
+    };
+    label.append(box, el('span', letter));
+    $('days').append(label);
+  });
+
+  $('exAdd').onclick = () => {
+    const d = $('exDate').value.replace(/-/g, '');
+    if (!/^\d{8}$/.test(d)) return $('exDate').focus();
+    state.exceptions[d] = +$('exKind').value;
+    save(); render();
+  };
+
+  // The browser says nothing if the same name is picked twice, unless the field is emptied first.
+  $('file').onclick = () => { $('file').value = ''; };
+  $('file').onchange = async () => {
+    const file = $('file').files[0];
+    if (!file) return;
+    try {
+      if (file.size > 20 * 1024 * 1024) throw new Error('El archivo es demasiado grande (más de 20 MB).');
+      const w = BeaCal.windowOf(now());
+      const r = BeaCal.parseIcs(new Uint8Array(await file.arrayBuffer()), w.from, w.to);
+      Object.assign(state, { events: r.events, warnings: r.warnings, completeUntil: r.completeUntil, fileLoaded: true });
+      show('fileInfo', r.events.length ? file.name + ': leído. Eventos en los próximos 30 días: ' + r.events.length + '.'
+        : file.name + ': leído, pero no hay ningún evento en los próximos 30 días.', r.events.length ? 'good' : '');
+    } catch (e) {
+      Object.assign(state, { events: [], warnings: [], completeUntil: null, fileLoaded: false });
+      show('fileInfo', 'No he podido leerlo. ' + e.message, 'bad');
+    }
+    state.suggested = BeaCal.suggestHome(state.events, now(), state.mask);
+    render();
+  };
+
+  // ---- Bluetooth
+  if (!navigator.bluetooth) {
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    show('support', (ios ? 'El iPhone y el iPad no dejan enviar por Bluetooth desde el navegador. '
+      : 'Este navegador no puede enviar por Bluetooth. ') +
+      'Abre esta página en un ordenador (Mac o Windows) o en un móvil Android, con Chrome o Edge.', 'bad');
+    $('send').disabled = true;
+  }
+
+  const timeout = (promise, ms, text) => {
+    let id;
+    return Promise.race([promise, new Promise((_, no) => { id = setTimeout(() => no(new Error(text)), ms); })])
+      .finally(() => clearTimeout(id));
+  };
+
+  async function send(device, code, bytes) {
+    const lost = 'Se ha cortado la conexión. Acércate y prueba otra vez.';
+    const waiting = new Map();
+    let failed = null, gone = false;
+    const onGone = () => { gone = true; waiting.forEach(w => w.no(new Error(lost))); waiting.clear(); };
+    device.addEventListener('gattserverdisconnected', onGone);
+    try {
+      let server;
+      try { server = await timeout(device.gatt.connect(), 15000, lost); }
+      catch { server = await timeout(device.gatt.connect(), 15000, 'No consigo conectar. Acércate y prueba otra vez.'); }
+      gone = false;
+      const service = await timeout(server.getPrimaryService(BeaCal.BLE.service), 15000, lost);
+      const tx = await service.getCharacteristic(BeaCal.BLE.write);
+      const rx = await service.getCharacteristic(BeaCal.BLE.notify);
+      rx.addEventListener('characteristicvaluechanged', ev => {
+        const v = ev.target.value;
+        if (v.byteLength < 4) return;
+        const r = [v.getUint8(0), v.getUint8(1), v.getUint16(2, true)];
+        const w = waiting.get(r[0]);
+        if (w) { waiting.delete(r[0]); w.yes(r); } else if (r[1]) failed = r;
+      });
+      await timeout(rx.startNotifications(), 10000, lost);
+      await BeaCal.transfer({
+        write: b => (gone ? Promise.reject(new Error(lost)) : timeout(tx.writeValueWithResponse(b), 10000, lost)),
+        reply: op => timeout(new Promise((yes, no) => waiting.set(op, { yes, no })), 15000,
+          'Las ardillas no contestan. Mira en su pantalla si les ha llegado.'),
+        failed: () => failed
+      }, code, bytes, p => { $('progress').value = p; });
+    } finally {
+      device.removeEventListener('gattserverdisconnected', onGone);
+      if (device.gatt.connected) device.gatt.disconnect();
+    }
+  }
+
+  $('code').oninput = () => { $('code').value = $('code').value.replace(/\D/g, '').slice(0, 6); };
+  $('send').onclick = async () => {
+    if (state.busy) return;
+    const code = $('code').value;
+    if (code.length !== 6) { show('result', 'Escribe las 6 cifras que salen en la pantalla de las ardillas.', 'bad'); return $('code').focus(); }
+    if (!state.fileLoaded && !confirm('No has elegido ningún calendario. Si sigues, se borran los eventos que tenían. Los días en casa solo cambian si has marcado alguno.')) return;
+    state.busy = true;
+    $('send').disabled = true;
+    try {
+      const { bytes, coverage } = payload();
+      show('result', 'Elige «Ardillas» en la lista.');
+      const device = await navigator.bluetooth.requestDevice({ filters: [{ services: [BeaCal.BLE.service] }] });
+      $('progress').value = 0;
+      $('progress').hidden = false;
+      show('result', 'Enviando…');
+      await send(device, code, bytes);
+      show('result', '¡Hecho! Las ardillas ya tienen tu calendario. ' + coverage, 'good');
+    } catch (e) {
+      show('result', e.name === 'NotFoundError' ? 'No has elegido ningún dispositivo. Si «Ardillas» no sale en la lista, comprueba que su Bluetooth sigue abierto.'
+        : e.name === 'SecurityError' || e.name === 'NotAllowedError' ? 'El navegador no me deja usar el Bluetooth. Revisa el permiso y que esté encendido.'
+        : e.name === 'NetworkError' ? 'Se ha cortado la conexión. Acércate y prueba otra vez.' : e.message, 'bad');
+    } finally {
+      state.busy = false;
+      $('send').disabled = false;
+      $('progress').hidden = true;
+    }
+  };
+
+  render();
+})();
+</script>
+</body>
+</html>
